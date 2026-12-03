@@ -1,0 +1,31 @@
+{
+  "intent_id": "i_00000000000000000000000000",
+  "kind": "tool_invocation",
+  "actor": {
+    "agent_id": "hello-agent",
+    "agent_version": "v0.1"
+  },
+  "target": {
+    "kind": "tool_invocation",
+    "tool": "http.fetch",
+    "input": {
+      "url": "https://example.com",
+      "method": "GET"
+    }
+  },
+  "context": {
+    "run_id": "run_HELLOWORLD01",
+    "workspace_id": "ws_demo",
+    "tenant_id": "tenant_demo"
+  },
+  "constraints": {
+    "read_only": true,
+    "credential_ttl_s": 60,
+    "max_calls": 1,
+    "non_transferable": true
+  },
+  "explain": {
+    "rationale": "Hello-world run: fetch example.com to verify the full state machine path",
+    "confidence": 1.0
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "intent_id": "i_00000000000000000000000001",
+  "kind": "tool_invocation",
+  "actor": {
+    "agent_id": "hello-agent",
+    "agent_version": "v0.1"
+  },
+  "target": {
+    "kind": "tool_invocation",
+    "tool": "http.fetch",
+    "input": {
+      "url": "https://example.com"
+    }
+  },
+  "context": {
+    "run_id": "run_DENY_TEST",
+    "workspace_id": "ws_demo",
+    "tenant_id": "tenant_demo"
+  },
+  "constraints": {
+    "read_only": false,
+    "credential_ttl_s": 60,
+    "max_calls": 1,
+    "non_transferable": true
+  }
+}

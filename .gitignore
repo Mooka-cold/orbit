@@ -1,0 +1,10 @@
+.DS_Store
+.env
+.runtime-logs/
+**/node_modules/
+**/.next/
+**/tsconfig.tsbuildinfo
+orbit-runtime/data/
+orbit-runtime/orbit-runtime-server
+npm-debug.log*
+screenlog.*

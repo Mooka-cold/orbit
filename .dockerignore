@@ -1,0 +1,10 @@
+.git
+.DS_Store
+.runtime-logs
+screenlog.*
+**/.DS_Store
+**/.next
+**/node_modules
+**/data
+**/.orbit-*
+**/*.log

@@ -1,0 +1,25 @@
+{
+  "intent_id": "i_00000000000000000000000002",
+  "kind": "data_query",
+  "actor": {
+    "agent_id": "hello-agent",
+    "agent_version": "v0.1"
+  },
+  "target": {
+    "kind": "data_query",
+    "datasource": "warehouse_prod",
+    "query": "SELECT count(*) FROM users WHERE created_at > now() - interval '7 days'",
+    "params": {}
+  },
+  "context": {
+    "run_id": "run_APPROVAL_TEST",
+    "workspace_id": "ws_demo",
+    "tenant_id": "tenant_demo"
+  },
+  "constraints": {
+    "read_only": true,
+    "credential_ttl_s": 60,
+    "max_calls": 1,
+    "non_transferable": true
+  }
+}

@@ -1,0 +1,148 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: orbit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orbit-local-change-me}
+      POSTGRES_DB: orbit
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orbit -d orbit"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - orbit-postgres:/var/lib/postgresql/data
+      - ./deploy/postgres:/docker-entrypoint-initdb.d:ro
+    ports: ["127.0.0.1:5432:5432"]
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-orbit}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-orbit-local-change-me}
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes: ["orbit-minio:/data"]
+    ports: ["127.0.0.1:9000:9000", "127.0.0.1:9001:9001"]
+    restart: unless-stopped
+
+  migrate:
+    image: postgres:16-alpine
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-orbit-local-change-me}
+    command: ["sh", "-c", "for f in /migrations/003_upgrade_work_platform.sql /migrations/004_workspace_context_plugins.sql /migrations/005_governance_collaboration.sql /migrations/006_business_tasks_ux.sql /migrations/007_plugin_install_requests.sql /migrations/008_requirements_collaboration.sql /migrations/009_team_memory.sql /migrations/010_team_delivery.sql; do psql -v ON_ERROR_STOP=1 -h postgres -U orbit -d orbit -f $$f; done"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    volumes:
+      - ./deploy/postgres:/migrations:ro
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/api.Dockerfile
+    environment:
+      ORBIT_DATABASE_URL: postgres://orbit_app:${POSTGRES_PASSWORD:-orbit-local-change-me}@postgres:5432/orbit?sslmode=disable
+      ORBIT_OBJECT_ENDPOINT: http://minio:9000
+      ORBIT_OBJECT_BUCKET: orbit-artifacts
+      ORBIT_OBJECT_ACCESS_KEY: ${MINIO_ROOT_USER:-orbit}
+      ORBIT_OBJECT_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-orbit-local-change-me}
+      ORBIT_CREDENTIAL_MASTER_KEY: ${ORBIT_CREDENTIAL_MASTER_KEY:?set ORBIT_CREDENTIAL_MASTER_KEY}
+      DSH_PROVIDER: ${DSH_PROVIDER:-qwen}
+      DSH_MODEL: ${DSH_MODEL:-qwen3.8-max}
+      ORBIT_DSH_REMOTE_URL: http://runtime-worker:8090
+      ORBIT_CODEX_REMOTE_URL: ${ORBIT_CODEX_REMOTE_URL:-http://host.docker.internal:8091}
+      # Optional vendor-neutral Runtime Worker implementing /v1/runtime/status
+      # and /v1/runtime/execute. Leave empty until a Claude Code worker exists.
+      ORBIT_CLAUDE_CODE_REMOTE_URL: ${ORBIT_CLAUDE_CODE_REMOTE_URL:-}
+      ORBIT_RUNTIME_INTERNAL_TOKEN: ${ORBIT_RUNTIME_INTERNAL_TOKEN:-orbit-local-runtime-token-change-me}
+      ORBIT_EXECUTION_MODE: api
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+      runtime-worker: {condition: service_healthy}
+    ports: ["127.0.0.1:8080:8080"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    volumes:
+      - orbit-runtime-data:/var/lib/orbit
+
+  runtime-worker:
+    build:
+      context: .
+      dockerfile: deploy/runtime-worker.Dockerfile
+    entrypoint: ["/usr/local/bin/orbit-runtime-worker"]
+    command: ["--addr", "0.0.0.0:8090", "--data-root", "/var/lib/orbit/enterprise", "--dsh-command", "/opt/orbit-dsh/node_modules/.bin/dsh-jsonrpc-agent", "--dsh-config", "/opt/orbit-dsh/runtime.cordis.yml", "--codex-command", "codex", "--codex-workspace", "/workspace/orbit"]
+    environment:
+      ORBIT_CREDENTIAL_MASTER_KEY: ${ORBIT_CREDENTIAL_MASTER_KEY:?set ORBIT_CREDENTIAL_MASTER_KEY}
+      ORBIT_DATABASE_URL: postgres://orbit_app:${POSTGRES_PASSWORD:-orbit-local-change-me}@postgres:5432/orbit?sslmode=disable
+      ORBIT_RUNTIME_INTERNAL_TOKEN: ${ORBIT_RUNTIME_INTERNAL_TOKEN:-orbit-local-runtime-token-change-me}
+      ORBIT_BROKER_URL: http://api:8080
+      DSH_PROVIDER: ${DSH_PROVIDER:-qwen}
+      DSH_MODEL: ${DSH_MODEL:-qwen3.8-max}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      CODEX_MODEL: ${CODEX_MODEL:-}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8090/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    volumes:
+      - orbit-runtime-data:/var/lib/orbit
+      - .:/workspace/orbit
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/api.Dockerfile
+    entrypoint: ["/usr/local/bin/orbit-worker"]
+    command: ["--enterprise-data-dir", "/var/lib/orbit/enterprise", "--artifact-dir", "/var/lib/orbit/enterprise/artifacts"]
+    environment:
+      ORBIT_DATABASE_URL: postgres://orbit_app:${POSTGRES_PASSWORD:-orbit-local-change-me}@postgres:5432/orbit?sslmode=disable
+      ORBIT_OBJECT_ENDPOINT: http://minio:9000
+      ORBIT_OBJECT_BUCKET: orbit-artifacts
+      ORBIT_OBJECT_ACCESS_KEY: ${MINIO_ROOT_USER:-orbit}
+      ORBIT_OBJECT_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-orbit-local-change-me}
+      ORBIT_CREDENTIAL_MASTER_KEY: ${ORBIT_CREDENTIAL_MASTER_KEY:?set ORBIT_CREDENTIAL_MASTER_KEY}
+      ORBIT_CONTROL_INTERNAL_URL: http://api:8080
+      ORBIT_RUNTIME_INTERNAL_TOKEN: ${ORBIT_RUNTIME_INTERNAL_TOKEN:-orbit-local-runtime-token-change-me}
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio: {condition: service_healthy}
+      api: {condition: service_healthy}
+    volumes:
+      - orbit-runtime-data:/var/lib/orbit
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    environment:
+      ORBIT_API_URL: http://api:8080
+      NEXT_PUBLIC_ORBIT_API_URL: http://localhost:8080
+    depends_on: [api]
+    ports: ["127.0.0.1:3000:3000"]
+    restart: unless-stopped
+
+volumes:
+  orbit-postgres:
+  orbit-minio:
+  orbit-runtime-data:
